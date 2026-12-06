@@ -1,32 +1,272 @@
 :root {
   color-scheme: light dark;
   font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 15px;
+  --line: color-mix(in srgb, currentColor 18%, transparent);
+  --muted: color-mix(in srgb, currentColor 55%, transparent);
+  --over-bg: color-mix(in srgb, #d92d20 24%, Canvas);
+  --over-fg: light-dark(#8a1a10, #ffb4aa);
+  --near-bg: color-mix(in srgb, #f79009 16%, Canvas);
+  --warn-bg: color-mix(in srgb, #f79009 20%, Canvas);
+  --error-bg: color-mix(in srgb, #d92d20 14%, Canvas);
+  --accent: light-dark(#2457d6, #7aa2ff);
 }
 
 body {
   margin: 0;
-  padding: 2rem;
+  padding: 1.5rem;
 }
 
 h1 {
-  font-size: 1.4rem;
-  margin: 0 0 0.25rem;
+  font-size: 1.3rem;
+  font-weight: 650;
+  margin: 0 0 1rem;
 }
 
-.range {
-  margin: 0 0 1.5rem;
-  opacity: 0.6;
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: color-mix(in srgb, currentColor 7%, Canvas);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.3rem 0.7rem;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 13%, Canvas);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+input {
+  background: Canvas;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+}
+
+input[aria-invalid='true'] {
+  border-color: #d92d20;
+}
+
+.controls,
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.field input {
+  font-size: 0.95rem;
+  color: CanvasText;
+}
+
+.inline-error {
+  margin: 0 0 0.75rem;
+  color: var(--over-fg);
+}
+
+.meta {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  align-self: center;
+}
+
+.muted {
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
-table {
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
+.pager {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 
-th,
-td {
-  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+.updating {
+  align-self: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.state {
+  color: var(--muted);
+  padding: 1.5rem 0;
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   padding: 0.5rem 0.75rem;
+  border-radius: 4px;
+  margin-bottom: 0.75rem;
+}
+
+.banner.error {
+  background: var(--error-bg);
+  border: 1px solid #d92d20;
+}
+
+.scroll {
+  overflow: auto;
+  max-height: calc(100vh - 11rem);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.scroll.stale {
+  opacity: 0.7;
+}
+
+table.grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  width: max-content;
+  min-width: 100%;
+}
+
+.grid th,
+.grid td {
+  padding: 0.4rem 0.7rem;
+  border-bottom: 1px solid var(--line);
+  border-right: 1px solid var(--line);
   text-align: left;
+  font-weight: normal;
+  background: Canvas;
+}
+
+.grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  font-weight: 600;
+  white-space: nowrap;
+  background: color-mix(in srgb, currentColor 6%, Canvas);
+}
+
+.grid .person {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: 14rem;
+  max-width: 18rem;
+  background: Canvas;
+}
+
+.grid thead th.person {
+  z-index: 3;
+  background: color-mix(in srgb, currentColor 6%, Canvas);
+}
+
+.person-name {
+  font-weight: 600;
+}
+
+.hours-btn {
+  margin-top: 0.15rem;
+  padding: 0.05rem 0.4rem;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  background: transparent;
+  color: var(--accent);
+}
+
+.editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.2rem;
+}
+
+.editor input {
+  width: 4.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.unit,
+.saving {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.row-msg {
+  margin-top: 0.3rem;
+  padding: 0.25rem 0.4rem;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  font-weight: normal;
+}
+
+.row-msg.error {
+  background: var(--error-bg);
+  color: var(--over-fg);
+}
+
+.row-msg.warn {
+  background: var(--warn-bg);
+}
+
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+.cell {
+  white-space: nowrap;
+  text-align: right;
+  min-width: 6.5rem;
+}
+
+.cell .flag {
+  margin-left: 0.5rem;
+  font-size: 0.8rem;
+}
+
+.cell.zero {
+  color: var(--muted);
+}
+
+.cell.near {
+  background: var(--near-bg);
+}
+
+.grid td.cell.over {
+  background: var(--over-bg);
+  color: var(--over-fg);
+  font-weight: 700;
+}
+
+.row-refreshing .cell {
+  opacity: 0.55;
 }
