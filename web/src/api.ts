@@ -40,7 +40,7 @@ async function readJSON<T>(res: Response): Promise<T> {
     // 502–504 come from the dev proxy when the API is down: say so in words a manager understands.
     let message =
       res.status >= 502 && res.status <= 504
-        ? 'Couldn’t reach the server — try again.'
+        ? 'Server not responding — try again.'
         : `Request failed (${res.status})`
     try {
       const body = await res.json()

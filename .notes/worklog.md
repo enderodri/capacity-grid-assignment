@@ -34,6 +34,8 @@ left unfinished. Append as you go; a line or two per entry is right.
   was validating natively. Added `noValidate` so the one inline message (same wording as the server) is what shows.
 - Found while looking: with the API stopped, the save failed with "Request failed (502)" after ~10 s (the dev proxy's
   wait). Old numbers and the typed value stayed, which is right, but the text meant nothing to a manager. 502–504 now
-  read "Couldn't reach the server — try again." The ~10 s wait comes from the proxy; no client timeout was added.
+  read "Server not responding — try again." The ~10 s wait comes from the proxy; no client timeout was added.
 - Windows/Docker note: Vite in the container did not see edits made from Windows (no file events across the bind
   mount), so frontend changes needed `docker compose restart web`. Environment quirk, not changed (compose is fixed).
+- Left for later (from review): a network error without the dev proxy still shows the browser's "Failed to fetch";
+  any decimal is accepted for weekly hours (the input's 0.5 step was only a hint, the server accepts numeric).
