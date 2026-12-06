@@ -17,3 +17,10 @@ left unfinished. Append as you go; a line or two per entry is right.
 - No teams or managers in the schema: the endpoint returns everyone, paginated and filterable by name.
 - `weekly_hours` has no history: editing it changes past weeks too. Left as is; noted for later.
 - Plan and API contract in `.notes/plan.md`.
+- Query cost: allocation is computed by expanding each overlapping assignment into days (`generate_series`) for
+  the current page of people only. Seed bookings last 1–14 days, so a 2-year range for 100 people stays small.
+  Deferred: if real bookings run for months, count weekdays per week arithmetically instead of per day, and an
+  overlap index (GiST on `daterange(start_date, end_date)`) would beat the btree on (start_date, end_date) — not
+  possible here because the schema is fixed input.
+- Over-allocation and the 0–168 bound exist on both sides: the client uses them only for display and a pre-check
+  before sending; the server stays the authority (it re-validates and computes capacity).
