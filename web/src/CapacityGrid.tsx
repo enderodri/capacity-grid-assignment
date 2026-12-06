@@ -305,7 +305,8 @@ function PersonRowView({ person, onRefresh, onSaved }: RowProps) {
       <th scope="row" className="person">
         <div className="person-name">{person.name}</div>
         {editing ? (
-          <form className="editor" onSubmit={save}>
+          <form className="editor" onSubmit={save} noValidate>
+            {/* noValidate: the browser tooltip would hide our inline message and its wording. */}
             <input
               ref={inputRef}
               type="number"

@@ -37,7 +37,11 @@ export class ApiError extends Error {
 
 async function readJSON<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    let message = `Request failed (${res.status})`
+    // 502–504 come from the dev proxy when the API is down: say so in words a manager understands.
+    let message =
+      res.status >= 502 && res.status <= 504
+        ? 'Couldn’t reach the server — try again.'
+        : `Request failed (${res.status})`
     try {
       const body = await res.json()
       if (body && typeof body.error === 'string') message = body.error
