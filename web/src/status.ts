@@ -17,3 +17,14 @@ export function cellStatus(allocated: number, capacity: number): CellStatus {
 export function formatHours(n: number): string {
   return String(Number(n.toFixed(2)))
 }
+
+export const MAX_WEEKLY_HOURS = 168
+
+// Returns an error message, or null when the draft is a valid number of hours.
+export function validateHours(draft: string): string | null {
+  if (draft.trim() === '') return 'Enter the weekly hours.'
+  const n = Number(draft)
+  if (!Number.isFinite(n)) return 'Weekly hours must be a number.'
+  if (n < 0 || n > MAX_WEEKLY_HOURS) return `Weekly hours must be between 0 and ${MAX_WEEKLY_HOURS}.`
+  return null
+}

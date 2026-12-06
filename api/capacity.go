@@ -1,9 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Allocation rows are NOT de-duplicated: the seed splits one booking into several identical
@@ -97,13 +100,21 @@ func (s *server) handleCapacity(w http.ResponseWriter, r *http.Request) {
 		resp.Weeks[i] = wk.Format(time.DateOnly)
 	}
 
+	// One repeatable-read snapshot so total and the page agree even if people change in between.
 	ctx := r.Context()
-	if err := s.db.QueryRow(ctx, capacityCountQuery, q, p.PersonID).Scan(&resp.Total); err != nil {
+	tx, err := s.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		serverError(w, "capacity begin", err)
+		return
+	}
+	defer tx.Rollback(ctx) // no-op after Commit
+
+	if err := tx.QueryRow(ctx, capacityCountQuery, q, p.PersonID).Scan(&resp.Total); err != nil {
 		serverError(w, "capacity count", err)
 		return
 	}
 
-	rows, err := s.db.Query(ctx, capacityQuery, p.From, p.To, q, p.PersonID, p.Limit, p.Offset)
+	rows, err := tx.Query(ctx, capacityQuery, p.From, p.To, q, p.PersonID, p.Limit, p.Offset)
 	if err != nil {
 		serverError(w, "capacity query", err)
 		return
@@ -131,10 +142,20 @@ func (s *server) handleCapacity(w http.ResponseWriter, r *http.Request) {
 			n++
 		}
 		cur := &resp.People[n-1]
+		// Misalignment would silently put numbers under the wrong week: treat it as a bug.
+		if len(cur.Weeks) >= len(resp.Weeks) || week.Format(time.DateOnly) != resp.Weeks[len(cur.Weeks)] {
+			serverError(w, "capacity alignment", fmt.Errorf("person %d: unexpected week %s at position %d", id, week.Format(time.DateOnly), len(cur.Weeks)))
+			return
+		}
 		cur.Weeks = append(cur.Weeks, weekCell{Allocated: allocated, Capacity: capacity})
 	}
 	if err := rows.Err(); err != nil {
 		serverError(w, "capacity rows", err)
+		return
+	}
+	rows.Close()
+	if err := tx.Commit(ctx); err != nil {
+		serverError(w, "capacity commit", err)
 		return
 	}
 

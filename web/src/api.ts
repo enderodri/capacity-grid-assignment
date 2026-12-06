@@ -29,11 +29,9 @@ export type CapacityQuery = {
 export type UpdatedPerson = { id: number; name: string; weekly_hours: number }
 
 export class ApiError extends Error {
-  status: number
-  constructor(message: string, status: number) {
+  constructor(message: string) {
     super(message)
     this.name = 'ApiError'
-    this.status = status
   }
 }
 
@@ -46,7 +44,7 @@ async function readJSON<T>(res: Response): Promise<T> {
     } catch {
       // non-JSON error body: keep the generic message
     }
-    throw new ApiError(message, res.status)
+    throw new ApiError(message)
   }
   return (await res.json()) as T
 }

@@ -6,11 +6,11 @@ import type { CapacityResponse } from './api'
 
 const WEEKS = ['2025-12-29', '2026-01-05']
 
-function capacity(capacity: number, allocated = [40, 45]): CapacityResponse {
+function capacity(capacity: number, allocated = [40, 45], weeks = WEEKS): CapacityResponse {
   return {
     from: '2025-12-29',
     to: '2026-01-11',
-    weeks: WEEKS,
+    weeks,
     total: 1,
     limit: 100,
     offset: 0,
@@ -75,8 +75,76 @@ describe('CapacityGrid', () => {
     expect(screen.getByText('45 / 40')).toBeInTheDocument()
     expect(screen.getByLabelText('Weekly hours for Ana Ferreira')).toHaveValue(100)
     expect(screen.getByLabelText('Weekly hours for Ana Ferreira')).toBeEnabled()
+    expect(screen.getByLabelText('Weekly hours for Ana Ferreira')).not.toHaveAttribute('readonly')
     // No row refresh after a failed save.
     expect(fetchMock.mock.calls.filter(([u]) => String(u).includes('person_id'))).toHaveLength(0)
+  })
+
+  it('returns focus to the input after a failed save', async () => {
+    mockFetch((url, init) => (init?.method === 'PATCH' ? json({ error: 'nope' }, 422) : json(capacity(40))))
+    render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
+    const input = await openEditor()
+    fireEvent.change(input, { target: { value: '100' } })
+    // Focus sits on the Save button (which is disabled while saving), not the input.
+    screen.getByRole('button', { name: 'Save' }).focus()
+    fireEvent.submit(input.closest('form')!)
+    expect(await screen.findByRole('alert')).toHaveTextContent('nope')
+    await waitFor(() => expect(screen.getByLabelText('Weekly hours for Ana Ferreira')).toHaveFocus())
+  })
+
+  it('refreshes the row for the range on screen when the range changes during the save', async () => {
+    const WEEKS_B = ['2026-01-05', '2026-01-12']
+    let finishPatch: (r: Response) => void = () => {}
+    const patch = new Promise<Response>((resolve) => (finishPatch = resolve))
+    const fetchMock = mockFetch((url, init) => {
+      if (init?.method === 'PATCH') return patch
+      const b = url.searchParams.get('from') === '2026-01-05'
+      if (url.searchParams.get('person_id')) {
+        return json(capacity(b ? 32 : 40, b ? [10, 20] : [40, 45], b ? WEEKS_B : WEEKS))
+      }
+      return json(capacity(40, b ? [10, 20] : [40, 45], b ? WEEKS_B : WEEKS))
+    })
+    const { rerender } = render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
+    const input = await openEditor()
+    fireEvent.change(input, { target: { value: '32' } })
+    fireEvent.submit(input.closest('form')!)
+
+    rerender(<CapacityGrid from="2026-01-05" to="2026-01-18" />)
+    expect(await screen.findByText('20 / 40')).toBeInTheDocument()
+
+    finishPatch(json({ id: 1, name: 'Ana Ferreira', weekly_hours: 32 }))
+    expect(await screen.findByText('20 / 32')).toBeInTheDocument()
+    const personFetches = fetchMock.mock.calls.map(([u]) => String(u)).filter((u) => u.includes('person_id=1'))
+    expect(personFetches).toHaveLength(1)
+    expect(personFetches[0]).toContain('from=2026-01-05')
+  })
+
+  it('does not trust a page load that started before a save landed', async () => {
+    let pageLoads = 0
+    let releaseFirst: () => void = () => {}
+    const gate = new Promise<void>((resolve) => (releaseFirst = resolve))
+    mockFetch(async (url, init) => {
+      if (init?.method === 'PATCH') return json({ id: 1, name: 'Ana Ferreira', weekly_hours: 32 })
+      if (url.searchParams.get('person_id')) return json(capacity(32))
+      pageLoads++
+      if (pageLoads === 2) {
+        await gate // started before the save, answers after it with the old capacity
+        return json(capacity(40))
+      }
+      return pageLoads === 1 ? json(capacity(40)) : json(capacity(32))
+    })
+    render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
+    const input = await openEditor()
+    fireEvent.change(input, { target: { value: '32' } })
+    // Start a second page load (Retry-less: change the filter) before the save lands.
+    fireEvent.change(screen.getByLabelText('Filter by name'), { target: { value: 'an' } })
+    await waitFor(() => expect(pageLoads).toBe(2))
+    fireEvent.submit(input.closest('form')!)
+    expect(await screen.findByText('45 / 32')).toBeInTheDocument()
+    releaseFirst()
+    await waitFor(() => expect(pageLoads).toBe(3))
+    expect(await screen.findByText('45 / 32')).toBeInTheDocument()
+    expect(screen.queryByText('45 / 40')).not.toBeInTheDocument()
   })
 
   it('does not send an invalid value', async () => {

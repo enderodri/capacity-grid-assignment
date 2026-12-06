@@ -3,9 +3,7 @@ import type { FormEvent, KeyboardEvent } from 'react'
 import { fetchCapacity, updateWeeklyHours } from './api'
 import type { CapacityResponse, PersonRow } from './api'
 import { weekLabels } from './dates'
-import { cellStatus, formatHours } from './status'
-
-export { cellStatus } from './status'
+import { MAX_WEEKLY_HOURS, cellStatus, formatHours, validateHours } from './status'
 
 type Props = {
   from: string
@@ -14,7 +12,6 @@ type Props = {
 
 const PAGE_SIZE = 100
 const FILTER_DELAY_MS = 300
-const MAX_WEEKLY_HOURS = 168
 
 function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError'
@@ -24,18 +21,10 @@ function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong'
 }
 
-// Returns an error message, or null when the draft is a valid number of hours.
-export function validateHours(draft: string): string | null {
-  if (draft.trim() === '') return 'Enter the weekly hours.'
-  const n = Number(draft)
-  if (!Number.isFinite(n)) return 'Weekly hours must be a number.'
-  if (n < 0 || n > MAX_WEEKLY_HOURS) return `Weekly hours must be between 0 and ${MAX_WEEKLY_HOURS}.`
-  return null
-}
-
 // CapacityGrid owns the data for the current range: one page of people, the
-// name filter and paging. Rows own their own edit state (see PersonRowView) and
-// report back a fresh row to splice in, so a save never reloads the page.
+// name filter and paging. Rows own their own edit state (see PersonRowView); after
+// a save they ask the grid to refresh just their row (refreshPerson), so a save
+// does not reload the page.
 export function CapacityGrid({ from, to }: Props) {
   const [data, setData] = useState<CapacityResponse | null>(null)
   const [loading, setLoading] = useState(true)
@@ -46,6 +35,14 @@ export function CapacityGrid({ from, to }: Props) {
   // key means "back to the first page" without a second fetch.
   const [paging, setPaging] = useState({ key: '', offset: 0 })
   const [reloadTick, setReloadTick] = useState(0)
+  // Latest values for callbacks that fire later (a save finishing, a row refresh).
+  const rangeRef = useRef({ from, to })
+  rangeRef.current = { from, to }
+  const dataRef = useRef<CapacityResponse | null>(null)
+  dataRef.current = data
+  // Bumped when a PATCH succeeds. A page load that started before the bump may
+  // carry the old capacity, so it is not trusted (see the load effect).
+  const saveCount = useRef(0)
 
   useEffect(() => {
     const t = setTimeout(() => setQ(filterInput.trim()), FILTER_DELAY_MS)
@@ -57,10 +54,16 @@ export function CapacityGrid({ from, to }: Props) {
 
   useEffect(() => {
     const ctl = new AbortController()
+    const savesAtStart = saveCount.current
     setLoading(true)
     setError(null)
     fetchCapacity({ from, to, limit: PAGE_SIZE, offset, q }, ctl.signal)
       .then((resp) => {
+        if (saveCount.current !== savesAtStart) {
+          // A save landed while this load was in flight: load again, once per change.
+          setReloadTick((n) => n + 1)
+          return
+        }
         setData(resp)
         setLoading(false)
       })
@@ -72,16 +75,34 @@ export function CapacityGrid({ from, to }: Props) {
     return () => ctl.abort()
   }, [from, to, offset, q, reloadTick])
 
-  // Splices a refreshed row into the current page. Ignored if the weeks no
-  // longer line up (the range changed while the row refresh was in flight).
-  const replaceRow = useCallback((resp: CapacityResponse, row: PersonRow) => {
-    setData((prev) => {
-      if (!prev || prev.weeks.join() !== resp.weeks.join()) return prev
-      return { ...prev, people: prev.people.map((p) => (p.id === row.id ? row : p)) }
-    })
+  // Re-fetches one person for the range on screen right now (not the range at the
+  // time Save was clicked) and splices the row in. Throws if it cannot refresh.
+  const refreshPerson = useCallback(async (id: number, signal: AbortSignal) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { from: f, to: t } = rangeRef.current
+      const resp = await fetchCapacity({ from: f, to: t, personId: id }, signal)
+      const row = resp.people.find((p) => p.id === id)
+      if (!row) throw new Error('Person not found')
+      const weeksKey = resp.weeks.join()
+      if (dataRef.current && dataRef.current.weeks.join() === weeksKey) {
+        setData((prev) =>
+          prev && prev.weeks.join() === weeksKey
+            ? { ...prev, people: prev.people.map((p) => (p.id === id ? row : p)) }
+            : prev,
+        )
+        return
+      }
+      const now = rangeRef.current
+      // Same range but the table is still the old one: a page load for this range
+      // is in flight and started after the save, so it will bring the new numbers.
+      if (now.from === f && now.to === t) return
+      // The range changed during the request: ask again for the current one.
+    }
+    throw new Error('The range kept changing')
   }, [])
 
   const setWeeklyHours = useCallback((id: number, hours: number) => {
+    saveCount.current += 1
     setData((prev) =>
       prev ? { ...prev, people: prev.people.map((p) => (p.id === id ? { ...p, weekly_hours: hours } : p)) } : prev,
     )
@@ -153,7 +174,7 @@ export function CapacityGrid({ from, to }: Props) {
       )}
 
       {data && data.people.length > 0 && (
-        <div className={`scroll${loading ? ' stale' : ''}`}>
+        <div className={`scroll${loading || error ? ' stale' : ''}`}>
           <table className="grid">
             <thead>
               <tr>
@@ -172,9 +193,7 @@ export function CapacityGrid({ from, to }: Props) {
                 <PersonRowView
                   key={p.id}
                   person={p}
-                  from={from}
-                  to={to}
-                  onRefreshed={replaceRow}
+                  onRefresh={refreshPerson}
                   onSaved={setWeeklyHours}
                 />
               ))}
@@ -188,9 +207,7 @@ export function CapacityGrid({ from, to }: Props) {
 
 type RowProps = {
   person: PersonRow
-  from: string
-  to: string
-  onRefreshed: (resp: CapacityResponse, row: PersonRow) => void
+  onRefresh: (id: number, signal: AbortSignal) => Promise<void>
   onSaved: (id: number, hours: number) => void
 }
 
@@ -199,7 +216,7 @@ type RowProps = {
 // Save flow: PATCH -> on success re-fetch just this person (person_id) for the
 // current range and replace the row. The old numbers stay on screen until the
 // server answers; a failed save keeps the editor open with the typed value.
-function PersonRowView({ person, from, to, onRefreshed, onSaved }: RowProps) {
+function PersonRowView({ person, onRefresh, onSaved }: RowProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
@@ -211,6 +228,12 @@ function PersonRowView({ person, from, to, onRefreshed, onSaved }: RowProps) {
   const refreshCtl = useRef<AbortController | null>(null)
 
   useEffect(() => () => refreshCtl.current?.abort(), [])
+
+  // Fresh data for this person (page reload, range change) supersedes a failed refresh.
+  // A weekly-hours-only update keeps the same weeks array, so it does not trigger this.
+  useEffect(() => {
+    setRefresh((r) => (r === 'failed' ? 'idle' : r))
+  }, [person.weeks])
 
   useEffect(() => {
     if (editing) inputRef.current?.focus()
@@ -236,16 +259,14 @@ function PersonRowView({ person, from, to, onRefreshed, onSaved }: RowProps) {
     refreshCtl.current = ctl
     setRefresh('loading')
     try {
-      const resp = await fetchCapacity({ from, to, personId: person.id }, ctl.signal)
-      const row = resp.people.find((p) => p.id === person.id)
-      if (!row) throw new Error('Person not found')
-      onRefreshed(resp, row)
+      await onRefresh(person.id, ctl.signal)
+      if (ctl.signal.aborted) return
       setRefresh('idle')
     } catch (err) {
       if (isAbort(err) || ctl.signal.aborted) return
       setRefresh('failed')
     }
-  }, [from, to, person.id, onRefreshed])
+  }, [person.id, onRefresh])
 
   const save = async (e?: FormEvent) => {
     e?.preventDefault()
@@ -268,6 +289,7 @@ function PersonRowView({ person, from, to, onRefreshed, onSaved }: RowProps) {
       // Old numbers stay; the editor stays open with what the user typed.
       setSaving(false)
       setSaveError(messageOf(err))
+      inputRef.current?.focus()
     }
   }
 
@@ -291,7 +313,8 @@ function PersonRowView({ person, from, to, onRefreshed, onSaved }: RowProps) {
               max={MAX_WEEKLY_HOURS}
               step={0.5}
               value={draft}
-              disabled={saving}
+              readOnly={saving}
+              aria-busy={saving}
               aria-label={`Weekly hours for ${person.name}`}
               aria-invalid={saveError ? true : undefined}
               onChange={(e) => setDraft(e.target.value)}
@@ -345,7 +368,12 @@ function PersonRowView({ person, from, to, onRefreshed, onSaved }: RowProps) {
         return (
           <td key={i} className={`cell ${status}`} title={title}>
             <span className="amount">{text}</span>
-            {status === 'over' && <span className="flag">▲ +{formatHours(over)}</span>}
+            {status === 'over' && (
+              <span className="flag">
+                <span aria-hidden="true">▲ +{formatHours(over)}</span>
+                <span className="visually-hidden">over by {formatHours(over)} h</span>
+              </span>
+            )}
           </td>
         )
       })}
